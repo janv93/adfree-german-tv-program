@@ -40,8 +40,8 @@ self.addEventListener('activate', event => {
 // so they appear instantly on the next visit and offline. Their URLs change when the image does.
 const IMAGE_HOST = 'ngiss.t-online.de';
 const LOGOS = 'flimmer-logos-v1'; // tiny (2-4 KB each), all kept
-const PICTURES = 'flimmer-pictures-v1'; // ~350 KB each, only the most recent ones kept
-const MAX_PICTURES = 120;
+const PICTURES = 'flimmer-pictures-v1'; // 40-100 KB each, only the most recent ones kept
+const MAX_PICTURES = 200;
 
 async function cachedImage(req, url) {
   const isLogo = Number(url.searchParams.get('x')) <= 200;

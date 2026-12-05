@@ -291,11 +291,13 @@ async function fetchExtras(l, chId, signal) {
 }
 
 /** A smaller copy from Telekom's image scaler; the original is the fallback. */
-const scaledImage = (url, w = 960, h = 540) =>
-  `https://ngiss.t-online.de/iss?client=ftp22&out=webp&ar=keep&x=${w}&y=${h}&src=${encodeURIComponent(url)}`;
+// JPEG for pictures: the scaler's WebP is near-lossless, 3-5x larger and several times slower to produce.
+const scaledImage = (url, w = 960, h = 540, out = 'jpg') =>
+  `https://ngiss.t-online.de/iss?client=ftp22&out=${out}&ar=keep&x=${w}&y=${h}&src=${encodeURIComponent(url)}`;
 
-/** Channel logos also go through the scaler: the logo host itself refuses many connections, and the copies are tiny. */
-const logoImage = url => (url ? scaledImage(url, 150, 90) : null);
+/** Channel logos also go through the scaler: the logo host itself refuses many connections, and the copies are tiny.
+ *  WebP, because logos need transparency. */
+const logoImage = url => (url ? scaledImage(url, 150, 90, 'webp') : null);
 
 Object.assign((globalThis.Flimmer ||= {}), {
   api: { DEMO, lastNumber, fetchChannels, normalizeChannels, scheduleUrl, fetchSchedules, parseListing, parseExtras, fetchExtras, scaledImage, logoImage }
