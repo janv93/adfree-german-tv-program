@@ -216,7 +216,7 @@ async function render({ reload = false } = {}) {
     updateCorner();
     preloadShown();
     // widths change once the web font has loaded
-    if (document.fonts && document.fonts.status !== 'loaded') document.fonts.ready.then(() => tl.isConnected && fitTitles(tl));
+    if (document.fonts && document.fonts.status !== 'loaded') document.fonts.ready.then(() => tl.isConnected && fitTitles(tl, undefined, true));
   } catch (err) {
     shown = null;
     tl.innerHTML = `<div class="msg"><h2>Programm konnte nicht geladen werden</h2><p>${esc(err.message || 'Unbekannter Fehler')}</p>
@@ -234,6 +234,7 @@ function onTimelineScroll() {
     updateCorner();
     renderAround(tl);
     updateNear(tl);
+    fitVisible(tl);
     if (tl.scrollLeft + 2 * tl.clientWidth > tl.scrollWidth) extendWindow();
   });
 }
@@ -442,6 +443,7 @@ function renderAround(tl, force = false) {
     const els = [...tpl.content.children];
     track.append(tpl.content);
     fresh.forEach((p, k) => {
+      els[k]._p = p; // its place in the lane, for fitting the title
       have.set(p, els[k]);
       added.push(els[k]);
     });
@@ -521,7 +523,9 @@ function updateNear(tl) {
 }
 addEventListener('resize', () => {
   const tl = $('.tl', view);
-  if (tl && shown) renderAround(tl);
+  if (!tl || !shown) return;
+  renderAround(tl);
+  fitTitles(tl);
 });
 
 /** Hour marks between a and b, placed relative to the start of the lanes. */
@@ -534,44 +538,93 @@ function hourTicks(a, b) {
 }
 
 /**
- * A title that would run into the fade at its block's end is split over two lines: as many words as
- * fit, then the rest (which fades out if it is still too long). Widths come from a canvas, so this
- * needs one layout for the font and none per word.
+ * Titles fit the part of their block that is on screen. A title that would run into the fade at the
+ * end of that part is split over two lines: as many words as fit, then the rest (which fades out if it
+ * is still too long). The visible part changes while swiping (a block running past the screen edge, or
+ * one sliding out under the channel column), so fitting runs on every scroll frame: word widths are
+ * measured once per block from a canvas, and a title is only rewritten when its split changes.
+ * With very little room (a block almost out of view) a title stays on one line and fades.
  */
 const FADE_PX = 14;
+const MIN_ROOM = 72;
 let measureCtx = null;
-function textWidth(el) {
-  const r = document.createRange();
-  r.selectNodeContents(el);
-  return r.getBoundingClientRect().width;
-}
-function fitTitles(tl, blocks = $$('.blk', tl)) {
-  const { ppm } = shown;
-  blocks.forEach(b => {
-    const bt = $('.bt', b);
-    b.classList.remove('wrap');
-    if (bt.dataset.t) bt.textContent = bt.dataset.t;
-  });
-  const rooms = blocks.map(b => Number(b.style.getPropertyValue('--d')) * ppm - 2 - (b.classList.contains('narrow') ? 10 : 18));
-  const long = blocks.map((b, i) => textWidth($('.bt', b)) > rooms[i] - FADE_PX);
-  const family = blocks.length ? getComputedStyle($('.bt', blocks[0])).fontFamily : 'sans-serif';
+let titleFont = null;
+
+function titleMetrics(b) {
+  if (b._m) return b._m;
+  const bt = $('.bt', b);
+  const title = (bt.dataset.t ||= bt.textContent);
   measureCtx ||= document.createElement('canvas').getContext('2d');
-  blocks.forEach((b, i) => {
-    if (!long[i]) return;
-    const bt = $('.bt', b);
-    const title = (bt.dataset.t ||= bt.textContent);
-    measureCtx.font = `600 ${b.classList.contains('narrow') ? 13 : 14}px ${family}`;
-    const width = text => measureCtx.measureText(text).width;
-    const words = title.split(' ');
-    let n = 1;
-    while (n < words.length && width(words.slice(0, n + 1).join(' ')) <= rooms[i]) n++;
-    const first = words.slice(0, n).join(' ');
-    const rest = words.slice(n).join(' ');
-    b.classList.add('wrap');
-    bt.innerHTML =
-      `<span class="l1${width(first) > rooms[i] ? ' cut' : ''}">${esc(first)}${rest ? ' ' : ''}</span>` +
-      (rest ? `<span class="l2">${esc(rest)}</span>` : '');
-  });
+  titleFont ||= getComputedStyle(bt).fontFamily;
+  measureCtx.font = `600 15px ${titleFont}`;
+  const one = measureCtx.measureText(title).width;
+  measureCtx.font = `600 ${b.classList.contains('narrow') ? 13 : 14}px ${titleFont}`;
+  const words = title.split(' ');
+  const prefix = words.map((_, i) => measureCtx.measureText(words.slice(0, i + 1).join(' ')).width);
+  return (b._m = { title, words, one, prefix });
+}
+
+/** Room for a block's title at the current scroll position, and whether the screen's edge cuts it. */
+function roomOf(tl, b) {
+  const { ppm, chw } = shown;
+  const pad = b.classList.contains('narrow') ? 10 : 18;
+  const s = b._p.s * ppm;
+  const e = b._p.e * ppm - 2;
+  const x = tl.scrollLeft; // lane coordinates: the visible part runs from x to x + the lanes' width
+  const right = x + tl.clientWidth - chw;
+  const start = Math.max(s, x); // a show that started off-screen keeps its title at the channel column
+  const end = Math.min(e, right);
+  if (end <= start) return { room: e - s - pad, edge: false }; // off screen: fitted when it comes in
+  return { room: end - start - pad, edge: e > right };
+}
+
+function fitBlock(tl, b) {
+  const { room, edge } = roomOf(tl, b);
+  const r = Math.floor(room);
+  if (b._room === r) return;
+  b._room = r;
+  const m = titleMetrics(b);
+  let n = 0; // words on the first line; 0: the whole title on one line
+  if (m.one > room - FADE_PX && room >= MIN_ROOM) {
+    n = 1;
+    while (n < m.words.length && m.prefix[n] <= room) n++;
+  }
+  const cut = n > 0 && m.prefix[0] > room; // a first word that alone is too long
+  const bt = $('.bt', b);
+  const limit = edge ? `${Math.max(0, r)}px` : ''; // so the fade sits at the screen edge, not beyond it
+  if (bt.style.maxWidth !== limit) bt.style.maxWidth = limit;
+  const key = n ? `${n}${cut ? 'c' : ''}` : 'one';
+  if (b.dataset.fit === key) return;
+  b.dataset.fit = key;
+  if (!n) {
+    b.classList.remove('wrap');
+    bt.textContent = m.title;
+    return;
+  }
+  const first = m.words.slice(0, n).join(' ');
+  const rest = m.words.slice(n).join(' ');
+  b.classList.add('wrap');
+  bt.innerHTML =
+    `<span class="l1${cut ? ' cut' : ''}">${esc(first)}${rest ? ' ' : ''}</span>` +
+    (rest ? `<span class="l2">${esc(rest)}</span>` : '');
+}
+
+/** Fits the given blocks anew (remeasure: after the web font has loaded). */
+function fitTitles(tl, blocks = $$('.blk', tl), remeasure = false) {
+  if (!shown) return;
+  shown.chw = $('.ch', tl)?.offsetWidth ?? 0;
+  if (remeasure) titleFont = null;
+  for (const b of blocks) {
+    if (!b._p) continue;
+    if (remeasure) b._m = null;
+    b._room = undefined;
+    fitBlock(tl, b);
+  }
+}
+
+/** On every scroll frame: refits the blocks whose visible room changed (those at the edges). */
+function fitVisible(tl) {
+  for (const m of shown.rendered) for (const b of m.values()) fitBlock(tl, b);
 }
 
 function scrollToTime(t, smooth) {

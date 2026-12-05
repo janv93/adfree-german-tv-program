@@ -287,31 +287,15 @@ main.fill {
 .blk.past .bt, .blk.past .bm { color: var(--ink-3); }
 .blk.narrow .bi { padding: 0 5px; }
 .blk.narrow .bm { font-size: 11px; }
-/* A title that does not fit on one line is split in two: the words that fit, then the rest on a
-   second line that fades out at its end if it is still too long (.l1.cut: a first word that alone is
-   too long). The time stays below. While the block slides out under the channel column the title goes
-   back to one line, like every sliding title. */
+/* A title that does not fit the visible part of its block is split in two (fitBlock in app.js): the
+   words that fit, then the rest on a second line that fades out at its end if it is still too long
+   (.l1.cut: a first word that alone is too long). The time stays below. The split follows the visible
+   part while swiping, so titles at the screen edge or sliding out under the channel column stay
+   readable; with very little room left the title is a single fading line. */
 .blk.wrap .bt { font-size: 14px; line-height: 1.12; mask-image: none; }
 .blk.narrow.wrap .bt { font-size: 13px; }
 .l1, .l2 { display: block; overflow: hidden; }
 .l2, .l1.cut { mask-image: linear-gradient(to right, #000 calc(100% - 14px), transparent); }
-@supports (animation-timeline: view()) {
-  .blk.wrap.near .bt, .near .l1, .near .l2 {
-    animation-duration: auto;
-    animation-timing-function: linear;
-    animation-fill-mode: none;
-    animation-timeline: --blk;
-    animation-range: exit-crossing 0% exit-crossing 100%;
-  }
-  .blk.wrap.near .bt { animation-name: one-line; }
-  .near .l1, .near .l2 { animation-name: inline-part; }
-}
-@keyframes one-line {
-  from, to { font-size: 15px; line-height: normal; mask-image: linear-gradient(to right, #000 calc(100% - 14px), transparent); }
-}
-@keyframes inline-part {
-  from, to { display: inline; mask-image: none; }
-}
 .nowline {
   position: absolute;
   top: 26px;
