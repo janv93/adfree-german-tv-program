@@ -7,6 +7,7 @@ const {
   channelById,
   toggleFavourite,
   getDay,
+  getDayExtras,
   pruneCache,
   currentDayKey,
   dayWindow,
@@ -212,6 +213,7 @@ async function render({ reload = false } = {}) {
     scrollToTime(t, false);
     renderAround(tl, true);
     updateCorner();
+    preloadShown();
     // widths change once the web font has loaded
     if (document.fonts && document.fonts.status !== 'loaded') document.fonts.ready.then(() => tl.isConnected && fitTitles(tl));
   } catch (err) {
@@ -274,9 +276,87 @@ function extendWindow() {
       m.clear();
     });
     renderAround(tl, true);
+    preloadShown();
   })()
     .catch(() => {}) // offline: the lanes simply end here for now
     .finally(() => (extending = null));
+}
+
+/* ---------- preloading ----------
+ * Pictures and people of every show on the loaded days are fetched in the background, nearest to
+ * now first, so opening a show is instant (and works offline). They are kept on the device:
+ * the details by store.getDayExtras, the pictures by the service worker (or the HTTP cache). */
+
+const PRELOAD_PARALLEL = 6;
+const preloaded = new Set(); // picture URLs already loaded in this session
+let preloadRun = 0;
+
+function preloadImage(url) {
+  return new Promise(resolve => {
+    const img = new Image();
+    img.onload = () => {
+      preloaded.add(url);
+      resolve();
+    };
+    img.onerror = () => resolve();
+    img.src = url;
+  });
+}
+
+// The hairline at the top: shown only when the download takes longer than a moment.
+const dl = $('#dl');
+let dlTimer = 0;
+function dlProgress(p) {
+  if (p == null) {
+    clearTimeout(dlTimer);
+    dlTimer = 0;
+    dl.classList.remove('on');
+    return;
+  }
+  dl.style.setProperty('--p', p.toFixed(3));
+  dl.setAttribute('aria-valuenow', String(Math.round(p * 100)));
+  if (!dl.classList.contains('on') && !dlTimer) {
+    dlTimer = setTimeout(() => {
+      dlTimer = 0;
+      dl.classList.add('on');
+    }, 500);
+  }
+}
+
+async function preloadShown() {
+  if (DEMO || FIXED_DAY || !shown) return;
+  const run = ++preloadRun; // a newer run (new view, added day) takes over
+  dlProgress(0.03);
+  const now = Date.now();
+  const shows = [];
+  for (const list of shown.lists.values()) for (const l of list) if (l.pid) shows.push(l);
+  shows.sort((a, b) => Math.abs(a.start - now) - Math.abs(b.start - now));
+
+  const byDay = new Map(); // in order of the nearest show
+  for (const l of shows) {
+    const day = currentDayKey(l.start);
+    if (!byDay.has(day)) byDay.set(day, []);
+    byDay.get(day).push(l.pid);
+  }
+  const extras = {};
+  for (const [day, pids] of byDay) {
+    Object.assign(extras, await getDayExtras(day, pids).catch(() => ({})));
+    if (run !== preloadRun) return;
+  }
+
+  const urls = [...new Set(shows.map(l => extras[l.pid] && extras[l.pid].image).filter(Boolean).map(u => scaledImage(u)))];
+  const queue = urls.filter(u => !preloaded.has(u));
+  const total = queue.length;
+  let done = 0;
+  dlProgress(0.08); // details are in; the pictures make up the rest
+  const worker = async () => {
+    while (queue.length && run === preloadRun) {
+      await preloadImage(queue.shift());
+      if (run === preloadRun) dlProgress(0.08 + 0.92 * (++done / total));
+    }
+  };
+  await Promise.all(Array.from({ length: PRELOAD_PARALLEL }, worker));
+  if (run === preloadRun) dlProgress(null);
 }
 
 // Shows too short to hold a readable block (a 2-minute news update) are drawn as part of the
@@ -735,6 +815,7 @@ function showExtras(extras) {
       img.src = extras.image; // the scaler failed: take the original
     };
     img.src = scaledImage(extras.image);
+    if (img.complete) box.classList.add('ready', 'now'); // preloaded: no fade
     box.append(img);
   } else if (box) box.remove();
 

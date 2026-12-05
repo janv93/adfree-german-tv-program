@@ -4,7 +4,7 @@
 // Local state: channel list, favourites and a day-by-day schedule cache.
 // Everything lives in the browser (localStorage + Cache API), so the app works offline.
 
-const { fetchChannels, fetchSchedules, DEMO } = Flimmer.api;
+const { fetchChannels, fetchSchedules, fetchExtrasMany, primeExtras, DEMO } = Flimmer.api;
 
 // Demo data lives under its own keys so it never mixes with real programme data.
 const NS = DEMO ? 'flimmer.demo.' : 'flimmer.';
@@ -218,6 +218,44 @@ async function getDay(ids, day, { signal } = {}) {
   return { map, offline, at: oldest };
 }
 
+/* ---------- pictures and people per day ---------- */
+
+const extrasMemory = new Map(); // day -> { pid: extras }
+
+/**
+ * Pictures and people for the programmes `pids` of TV day `day`, kept on the device next to the
+ * schedule (data/<day>/extras.json, so pruneCache drops it with the day). Only missing ones are fetched.
+ */
+async function getDayExtras(day, pids, { signal } = {}) {
+  const cache = await openCache();
+  const key = new URL(`data/${day}/extras.json`, location.href).href;
+  let saved = extrasMemory.get(day);
+  if (!saved && cache) {
+    const res = await cache.match(key);
+    if (res) {
+      try {
+        saved = await res.json();
+      } catch {
+        /* corrupt entry */
+      }
+    }
+  }
+  saved ||= {};
+  extrasMemory.set(day, saved);
+  primeExtras(saved);
+
+  const missing = [...new Set(pids)].filter(p => !(p in saved));
+  if (missing.length) {
+    Object.assign(saved, await fetchExtrasMany(missing, signal));
+    if (cache) {
+      await cache
+        .put(key, new Response(JSON.stringify(saved), { headers: { 'Content-Type': 'application/json' } }))
+        .catch(() => {});
+    }
+  }
+  return saved;
+}
+
 /** Drop cached days older than yesterday. */
 async function pruneCache() {
   // v1 entries lack the programme id that pictures and people need
@@ -233,9 +271,10 @@ async function pruneCache() {
     })
   );
   for (const k of memory.keys()) if (k.split('|')[0] < keep) memory.delete(k);
+  for (const k of extrasMemory.keys()) if (k < keep) extrasMemory.delete(k);
 }
 
 Object.assign((globalThis.Flimmer ||= {}), {
-  store: { DAYS_BACK, DAYS_AHEAD, dayKeyOf, currentDayKey, dayWindow, shiftDay, dayRange, getChannels, channelById, getFavourites, prefs, isFavourite, toggleFavourite, getDay, pruneCache }
+  store: { DAYS_BACK, DAYS_AHEAD, dayKeyOf, currentDayKey, dayWindow, shiftDay, dayRange, getChannels, channelById, getFavourites, prefs, isFavourite, toggleFavourite, getDay, getDayExtras, pruneCache }
 });
 })();

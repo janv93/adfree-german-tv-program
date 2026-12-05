@@ -40,8 +40,9 @@ self.addEventListener('activate', event => {
 // so they appear instantly on the next visit and offline. Their URLs change when the image does.
 const IMAGE_HOST = 'ngiss.t-online.de';
 const LOGOS = 'flimmer-logos-v1'; // tiny (2-4 KB each), all kept
-const PICTURES = 'flimmer-pictures-v1'; // 40-100 KB each, only the most recent ones kept
-const MAX_PICTURES = 200;
+const PICTURES = 'flimmer-pictures-v1'; // ~38 KB each; the app preloads whole days, the oldest beyond the limit go
+const MAX_PICTURES = 2500; // about 3 days of 27 channels, ~95 MB
+let picturePuts = 0;
 
 async function cachedImage(req, url) {
   const isLogo = Number(url.searchParams.get('x')) <= 200;
@@ -58,7 +59,7 @@ async function cachedImage(req, url) {
   if (res.ok && (res.headers.get('Content-Type') || '').startsWith('image/')) {
     cache
       .put(req.url, res.clone())
-      .then(() => (isLogo ? null : trim(cache, MAX_PICTURES)))
+      .then(() => (isLogo || ++picturePuts % 100 ? null : trim(cache, MAX_PICTURES))) // trimming lists the whole cache: not on every put
       .catch(() => {});
   }
   return res;

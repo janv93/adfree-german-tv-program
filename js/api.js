@@ -290,9 +290,40 @@ async function fetchExtras(l, chId, signal) {
   return extrasCache.get(pid);
 }
 
+const EXTRAS_BATCH = 100; // the programme feed answers up to 100 ids in one request
+
+/** Pictures and people for many programmes at once: { pid: extras }. Batches that fail are left out. */
+async function fetchExtrasMany(pids, signal) {
+  const out = {};
+  if (DEMO) return out;
+  await pool(chunk(pids, EXTRAS_BATCH), 3, async part => {
+    const u = new URL(FEED + 'all-programs');
+    u.searchParams.set('byId', part.join('|'));
+    u.searchParams.set('range', `1-${part.length}`);
+    u.searchParams.set('fields', PROGRAM_FIELDS);
+    let data;
+    try {
+      data = await getJSON(u, signal);
+    } catch (err) {
+      if (err.name === 'AbortError') throw err;
+      return; // try these again next time
+    }
+    const byId = new Map((data.entries || []).map(e => [lastNumber(e.id), e]));
+    for (const pid of part) out[pid] = parseExtras(byId.get(pid));
+  });
+  primeExtras(out);
+  return out;
+}
+
+/** Extras known already (fetched in a batch or kept on the device): fetchExtras answers them at once. */
+function primeExtras(map) {
+  for (const [pid, extras] of Object.entries(map)) if (!extrasCache.has(pid)) extrasCache.set(pid, Promise.resolve(extras));
+}
+
 /** A smaller copy from Telekom's image scaler; the original is the fallback. */
 // JPEG for pictures: the scaler's WebP is near-lossless, 3-5x larger and several times slower to produce.
-const scaledImage = (url, w = 960, h = 540, out = 'jpg') =>
+// 640x360 (about 38 KB): every picture of the day is preloaded, so they are kept small.
+const scaledImage = (url, w = 640, h = 360, out = 'jpg') =>
   `https://ngiss.t-online.de/iss?client=ftp22&out=${out}&ar=keep&x=${w}&y=${h}&src=${encodeURIComponent(url)}`;
 
 /** Channel logos also go through the scaler: the logo host itself refuses many connections, and the copies are tiny.
@@ -300,6 +331,6 @@ const scaledImage = (url, w = 960, h = 540, out = 'jpg') =>
 const logoImage = url => (url ? scaledImage(url, 150, 90, 'webp') : null);
 
 Object.assign((globalThis.Flimmer ||= {}), {
-  api: { DEMO, lastNumber, fetchChannels, normalizeChannels, scheduleUrl, fetchSchedules, parseListing, parseExtras, fetchExtras, scaledImage, logoImage }
+  api: { DEMO, lastNumber, fetchChannels, normalizeChannels, scheduleUrl, fetchSchedules, parseListing, parseExtras, fetchExtras, fetchExtrasMany, primeExtras, scaledImage, logoImage }
 });
 })();

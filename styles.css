@@ -397,6 +397,29 @@ main.fill {
 .s-img img, .s-img canvas { display: block; width: 100%; height: 100%; object-fit: cover; }
 .s-img img { opacity: 0; transition: opacity 0.2s; }
 .s-img.ready img { opacity: 1; }
+.s-img.now img { transition: none; }
+
+/* Background download of the day's pictures: a hairline across the top, only while it runs. */
+.dl {
+  position: fixed;
+  top: env(safe-area-inset-top);
+  left: 0;
+  right: 0;
+  z-index: 50;
+  height: 2px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.4s;
+}
+.dl.on { opacity: 1; }
+.dl span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transform: scaleX(var(--p, 0));
+  transform-origin: left;
+  transition: transform 0.3s ease-out;
+}
 .s-people { display: grid; gap: 6px; max-width: 62ch; margin-top: 14px; font-size: 14px; line-height: 1.4; }
 .s-people div { display: grid; grid-template-columns: 92px 1fr; gap: 8px; }
 .s-people dt { color: var(--ink-3); }
