@@ -327,10 +327,7 @@ main.fill {
    (with display: none a lazy logo would never start loading). */
 .tile > * { grid-area: 1 / 1; }
 .tile img { display: block; visibility: hidden; min-width: 1px; min-height: 1px; max-width: 50px; max-height: 30px; }
-.tile.ok img { visibility: visible; }
-/* a dark colour logo (see isDarkLogo in app.js): lightness flipped, hues kept */
-.tile img.inv { filter: invert(1) hue-rotate(180deg); }
-.tile.ok .tn { display: none; }
+.tile.ok img { visibility: visible; }.tile.ok .tn { display: none; }
 .tn {
   padding: 0 2px;
   font-size: 13px;

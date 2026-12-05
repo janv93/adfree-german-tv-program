@@ -13,8 +13,7 @@ const {
   currentDayKey,
   dayWindow,
   dayRange,
-  shiftDay,
-  prefs
+  shiftDay
 } = Flimmer.store;
 const { DEMO, fetchExtras, scaledImage, logoImage } = Flimmer.api;
 
@@ -71,7 +70,7 @@ function reg(chId, l) {
 const tile = ch =>
   `<span class="tile">${
     ch.logo
-      ? `<img src="${esc(logoImage(ch.logo))}" alt="" loading="lazy" decoding="async" crossorigin="anonymous" referrerpolicy="no-referrer">`
+      ? `<img src="${esc(logoSrc(logoImage(ch.logo)))}" data-src="${esc(logoImage(ch.logo))}" alt="" loading="lazy" decoding="async" crossorigin="anonymous" referrerpolicy="no-referrer">`
       : ''
   }<span class="tn">${esc(ch.name)}</span></span>`;
 
@@ -1201,39 +1200,140 @@ function finishDrag(cancelled) {
 
 /* ---------- logos ---------- */
 
-// Colour logos made for light backgrounds (dark blue, black lettering) would vanish on the dark page.
-// Such a logo is shown with its lightness flipped and its hues kept (.inv in styles.css). Whether a
-// logo is dark is measured once, from its pixels, and kept on the device per logo address.
-const DARK_LOGOS = 'flimmer.darkLogos.v1';
-let darkLogos = null;
+/*
+ * Colour logos are made for light backgrounds: black lettering, dark blue or dark grey parts would
+ * vanish on the dark page. Those parts (and only those) are lightened, hue and saturation kept:
+ * black text turns white, dark blue light blue, while the colourful parts stay as they are. Dark
+ * boxes carrying light letters, and dark letters on a light plate, are left alone (see fixLogo).
+ * Done once per logo and session, on a canvas; the result is used from then on (logoSrc), so a
+ * redrawn lane or picker shows it at once.
+ */
 const toLinear = Array.from({ length: 256 }, (_, v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+const lumOf = (d, i) => 0.2126 * toLinear[d[i]] + 0.7152 * toLinear[d[i + 1]] + 0.0722 * toLinear[d[i + 2]];
+/** Too dark for the page: black, greys and dull colours under 0.16 relative luminance (about 4:1
+ *  contrast); strong colours only when really dark (a deep red stands out on dark, navy does not). */
+function tooDark(d, i) {
+  const lum = lumOf(d, i);
+  if (lum >= 0.16) return false;
+  const chroma = (Math.max(d[i], d[i + 1], d[i + 2]) - Math.min(d[i], d[i + 1], d[i + 2])) / 255;
+  return chroma < 0.35 || lum < 0.07;
+}
+const fixedLogos = new Map(); // scaler URL -> URL to show (a lightened copy, or the original)
+const logoJobs = new Map(); // scaler URL -> Promise of that
+const logoSrc = src => fixedLogos.get(src) || src;
 
-function isDarkLogo(img) {
-  darkLogos ||= prefs.get(DARK_LOGOS, {});
-  const key = img.currentSrc || img.src;
-  if (key in darkLogos) return darkLogos[key];
-  let dark = false;
+/** Lightness flipped and lifted (0 -> 1, 0.5 -> 0.7), hue and saturation kept. */
+function lighten(d, i) {
+  const r = d[i] / 255;
+  const g = d[i + 1] / 255;
+  const b = d[i + 2] / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  const c = max - min;
+  const s = c === 0 ? 0 : c / (1 - Math.abs(2 * l - 1));
+  let h = 0;
+  if (c) h = max === r ? ((g - b) / c) % 6 : max === g ? (b - r) / c + 2 : (r - g) / c + 4;
+  const L = 1 - l * 0.6;
+  const C = (1 - Math.abs(2 * L - 1)) * s;
+  const X = C * (1 - Math.abs((h % 2 + 2) % 2 - 1));
+  const m = L - C / 2;
+  const [R, G, B] = h < 0 || h >= 6 ? [C, 0, X] : [[C, X, 0], [X, C, 0], [0, C, X], [0, X, C], [X, 0, C], [C, 0, X]][Math.floor(h)];
+  d[i] = Math.round((R + m) * 255);
+  d[i + 1] = Math.round((G + m) * 255);
+  d[i + 2] = Math.round((B + m) * 255);
+}
+
+/**
+ * Works per dark shape (connected dark pixels): a shape with light content inside its bounds is a box
+ * or plate (RTL's blue squares with white letters, a white plate behind black text) and stays as it
+ * is, since what it carries is readable; any other dark shape is lettering or a mark, and is lightened.
+ */
+async function fixLogo(img) {
+  const src = img.dataset.src;
   try {
-    const w = Math.min(img.naturalWidth, 150);
-    const h = Math.max(1, Math.round((img.naturalHeight / img.naturalWidth) * w));
-    const ctx = Object.assign(document.createElement('canvas'), { width: w, height: h }).getContext('2d', { willReadFrequently: true });
-    ctx.drawImage(img, 0, 0, w, h);
-    const d = ctx.getImageData(0, 0, w, h).data;
-    let solid = 0;
-    let low = 0;
-    for (let i = 0; i < d.length; i += 4) {
-      if (d[i + 3] < 128) continue; // transparent: the page shows through
-      solid++;
-      const lum = 0.2126 * toLinear[d[i]] + 0.7152 * toLinear[d[i + 1]] + 0.0722 * toLinear[d[i + 2]];
-      if (lum < 0.12) low++; // under 3:1 contrast against the page background
+    const w = img.naturalWidth;
+    const h = img.naturalHeight;
+    const canvas = Object.assign(document.createElement('canvas'), { width: w, height: h });
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0);
+    const data = ctx.getImageData(0, 0, w, h);
+    const d = data.data;
+    const n = w * h;
+    const dark = new Uint8Array(n); // solid and too dark
+    const lightSum = new Uint32Array((w + 1) * (h + 1)); // summed-area table of light pixels
+    let darkCount = 0;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const p = y * w + x;
+        const i = p * 4;
+        let light = 0;
+        if (d[i + 3] >= 128) {
+          if (tooDark(d, i)) (dark[p] = 1), darkCount++;
+          else if (lumOf(d, i) > 0.5) light = 1;
+        }
+        lightSum[(y + 1) * (w + 1) + x + 1] = light + lightSum[y * (w + 1) + x + 1] + lightSum[(y + 1) * (w + 1) + x] - lightSum[y * (w + 1) + x];
+      }
     }
-    dark = solid > 0 && low / solid > 0.5;
+    if (darkCount < n * 0.005) return src; // nothing too dark
+
+    // dark shapes, each judged on the light pixels within its bounds
+    const ink = new Uint8Array(n); // 1: lighten
+    const seen = new Uint8Array(n);
+    const stack = [];
+    for (let start = 0; start < n; start++) {
+      if (!dark[start] || seen[start]) continue;
+      const members = [];
+      let x0 = w;
+      let x1 = 0;
+      let y0 = h;
+      let y1 = 0;
+      seen[start] = 1;
+      stack.push(start);
+      while (stack.length) {
+        const p = stack.pop();
+        members.push(p);
+        const x = p % w;
+        const y = (p - x) / w;
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+        for (const q of [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, y > 0 ? p - w : -1, y < h - 1 ? p + w : -1]) {
+          if (q >= 0 && dark[q] && !seen[q]) (seen[q] = 1), stack.push(q);
+        }
+      }
+      // its bounds plus 2px around: a speck at the edge of dark letters on a light plate sees the plate
+      x0 = Math.max(0, x0 - 2);
+      y0 = Math.max(0, y0 - 2);
+      x1 = Math.min(w - 1, x1 + 2);
+      y1 = Math.min(h - 1, y1 + 2);
+      const W1 = w + 1;
+      const lightIn = lightSum[(y1 + 1) * W1 + x1 + 1] - lightSum[y0 * W1 + x1 + 1] - lightSum[(y1 + 1) * W1 + x0] + lightSum[y0 * W1 + x0];
+      const box = (x1 - x0 + 1) * (y1 - y0 + 1);
+      if (lightIn / box < 0.1) for (const p of members) ink[p] = 1;
+    }
+
+    let changed = false;
+    for (let p = 0; p < n; p++) {
+      const i = p * 4;
+      if (!d[i + 3]) continue;
+      if (ink[p]) {
+        lighten(d, i);
+        changed = true;
+      } else if (d[i + 3] < 128 && tooDark(d, i)) {
+        // soft edge pixel: goes with the lettering it borders
+        const x = p % w;
+        if ((x > 0 && ink[p - 1]) || (x < w - 1 && ink[p + 1]) || (p >= w && ink[p - w]) || (p + w < n && ink[p + w])) lighten(d, i);
+      }
+    }
+    if (!changed) return src;
+    ctx.putImageData(data, 0, 0);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve));
+    return blob ? URL.createObjectURL(blob) : src;
   } catch {
-    return false; // pixels not readable: show the logo as it is, try again next time
+    return src; // pixels not readable: show the logo as it is
   }
-  darkLogos[key] = dark;
-  prefs.set(DARK_LOGOS, darkLogos);
-  return dark;
 }
 
 document.addEventListener(
@@ -1241,7 +1341,16 @@ document.addEventListener(
   e => {
     const t = e.target;
     if (t.tagName !== 'IMG' || !t.closest('.tile') || t.naturalWidth <= 1) return;
-    if (isDarkLogo(t)) t.classList.add('inv');
+    const src = t.dataset.src;
+    if (src && !fixedLogos.has(src)) {
+      // first sight of this logo: check it, then show it (lightened copy or as it is)
+      if (!logoJobs.has(src)) logoJobs.set(src, fixLogo(t).then(url => (fixedLogos.set(src, url), url)));
+      logoJobs.get(src).then(url => {
+        if (url !== src) t.src = url; // marked ok when the copy has loaded
+        else t.closest('.tile')?.classList.add('ok');
+      });
+      return;
+    }
     t.closest('.tile').classList.add('ok');
   },
   true
