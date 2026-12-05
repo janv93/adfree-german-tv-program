@@ -65,10 +65,11 @@ function reg(chId, l) {
   return key;
 }
 
+// Logos load lazily: the picker lists every channel, but only the rows in view fetch theirs.
 const tile = ch =>
   `<span class="tile">${
     ch.logo
-      ? `<picture>${ch.logoDark ? `<source media="(prefers-color-scheme: dark)" srcset="${esc(logoImage(ch.logoDark))}">` : ''}<img src="${esc(logoImage(ch.logo))}" alt="" decoding="async" referrerpolicy="no-referrer"></picture>`
+      ? `<picture>${ch.logoDark ? `<source media="(prefers-color-scheme: dark)" srcset="${esc(logoImage(ch.logoDark))}">` : ''}<img src="${esc(logoImage(ch.logo))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"></picture>`
       : ''
   }<span class="tn">${esc(ch.name)}</span></span>`;
 
@@ -288,6 +289,7 @@ function extendWindow() {
  * the details by store.getDayExtras, the pictures by the service worker (or the HTTP cache). */
 
 const PRELOAD_PARALLEL = 6;
+const PICTURE_CACHE = 'flimmer-pictures-v1'; // the service worker's picture cache (sw.js)
 const preloaded = new Set(); // picture URLs already loaded in this session
 let preloadRun = 0;
 
@@ -345,8 +347,25 @@ async function preloadShown() {
   }
 
   const urls = [...new Set(shows.map(l => extras[l.pid] && extras[l.pid].image).filter(Boolean).map(u => scaledImage(u)))];
-  const queue = urls.filter(u => !preloaded.has(u));
+  // Pictures the service worker keeps already need nothing; only the missing ones are loaded.
+  const kept =
+    'caches' in self && navigator.serviceWorker && navigator.serviceWorker.controller
+      ? await caches.open(PICTURE_CACHE).catch(() => null)
+      : null;
+  const missing = await Promise.all(
+    urls.map(async u => {
+      if (preloaded.has(u)) return false;
+      if (kept && (await kept.match(u).catch(() => null))) {
+        preloaded.add(u);
+        return false;
+      }
+      return true;
+    })
+  );
+  if (run !== preloadRun) return;
+  const queue = urls.filter((u, i) => missing[i]);
   const total = queue.length;
+  if (!total) return dlProgress(null);
   let done = 0;
   dlProgress(0.08); // details are in; the pictures make up the rest
   const worker = async () => {
@@ -954,8 +973,42 @@ picker.addEventListener('click', e => {
   }
 });
 picker.addEventListener('close', () => {
-  if (pickerChanged) render({ reload: true });
+  if (pickerChanged) applyChannelChanges();
 });
+
+/**
+ * After the picker: only channels that were added are fetched (their schedule for the loaded days,
+ * then their pictures and people), removed ones simply go. The lanes keep their scroll position.
+ */
+async function applyChannelChanges() {
+  if (extending) await extending.catch(() => {}); // a day being added would miss the new lanes
+  const tl = $('.tl', view);
+  const favs = getFavourites();
+  if (!shown || !tl || !favs.length) return render({ reload: true });
+
+  const was = shown;
+  const had = new Set(was.favs.map(c => c.id));
+  const added = favs.filter(c => !had.has(c.id)).map(c => c.id);
+  if (added.length) {
+    try {
+      const res = await loadDays(added, was.days);
+      if (shown !== was) return; // the view was rebuilt meanwhile, with the new channels
+      added.forEach(id => was.lists.set(id, res.map.get(id) || []));
+    } catch {
+      return toast('Neue Sender konnten nicht geladen werden. Prüfe die Verbindung.');
+    }
+  }
+
+  const keep = new Set(favs.map(c => c.id));
+  for (const id of [...was.lists.keys()]) if (!keep.has(id)) was.lists.delete(id);
+  const scroll = tl.scrollLeft;
+  was.favs = favs;
+  build(tl);
+  tl.scrollLeft = scroll;
+  renderAround(tl, true);
+  updateCorner();
+  if (added.length) preloadShown();
+}
 
 /* ---------- logos ---------- */
 

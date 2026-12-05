@@ -329,8 +329,11 @@ main.fill {
   height: 40px;
   overflow: hidden;
 }
-.tile img { display: none; max-width: 50px; max-height: 30px; }
-.tile.ok img { display: block; }
+/* Name and logo share the cell; the logo stays laid out but invisible until it has loaded
+   (with display: none a lazy logo would never start loading). */
+.tile > * { grid-area: 1 / 1; }
+.tile img { display: block; visibility: hidden; min-width: 1px; min-height: 1px; max-width: 50px; max-height: 30px; }
+.tile.ok img { visibility: visible; }
 .tile.ok .tn { display: none; }
 .tn {
   padding: 0 2px;

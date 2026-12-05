@@ -40,7 +40,7 @@ self.addEventListener('activate', event => {
 // so they appear instantly on the next visit and offline. Their URLs change when the image does.
 const IMAGE_HOST = 'ngiss.t-online.de';
 const LOGOS = 'flimmer-logos-v1'; // tiny (2-4 KB each), all kept
-const PICTURES = 'flimmer-pictures-v1'; // ~38 KB each; the app preloads whole days, the oldest beyond the limit go
+const PICTURES = 'flimmer-pictures-v1'; // (app.js reads it too: PICTURE_CACHE) ~38 KB each; the app preloads whole days, the oldest beyond the limit go
 const MAX_PICTURES = 2500; // about 3 days of 27 channels, ~95 MB
 let picturePuts = 0;
 
