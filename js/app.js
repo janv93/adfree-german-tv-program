@@ -13,7 +13,8 @@ const {
   currentDayKey,
   dayWindow,
   dayRange,
-  shiftDay
+  shiftDay,
+  prefs
 } = Flimmer.store;
 const { DEMO, fetchExtras, scaledImage, logoImage } = Flimmer.api;
 
@@ -70,7 +71,7 @@ function reg(chId, l) {
 const tile = ch =>
   `<span class="tile">${
     ch.logo
-      ? `<picture>${ch.logoDark ? `<source media="(prefers-color-scheme: dark)" srcset="${esc(logoImage(ch.logoDark))}">` : ''}<img src="${esc(logoImage(ch.logo))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"></picture>`
+      ? `<img src="${esc(logoImage(ch.logo))}" alt="" loading="lazy" decoding="async" crossorigin="anonymous" referrerpolicy="no-referrer">`
       : ''
   }<span class="tn">${esc(ch.name)}</span></span>`;
 
@@ -1200,11 +1201,48 @@ function finishDrag(cancelled) {
 
 /* ---------- logos ---------- */
 
+// Colour logos made for light backgrounds (dark blue, black lettering) would vanish on the dark page.
+// Such a logo is shown with its lightness flipped and its hues kept (.inv in styles.css). Whether a
+// logo is dark is measured once, from its pixels, and kept on the device per logo address.
+const DARK_LOGOS = 'flimmer.darkLogos.v1';
+let darkLogos = null;
+const toLinear = Array.from({ length: 256 }, (_, v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+
+function isDarkLogo(img) {
+  darkLogos ||= prefs.get(DARK_LOGOS, {});
+  const key = img.currentSrc || img.src;
+  if (key in darkLogos) return darkLogos[key];
+  let dark = false;
+  try {
+    const w = Math.min(img.naturalWidth, 150);
+    const h = Math.max(1, Math.round((img.naturalHeight / img.naturalWidth) * w));
+    const ctx = Object.assign(document.createElement('canvas'), { width: w, height: h }).getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0, w, h);
+    const d = ctx.getImageData(0, 0, w, h).data;
+    let solid = 0;
+    let low = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] < 128) continue; // transparent: the page shows through
+      solid++;
+      const lum = 0.2126 * toLinear[d[i]] + 0.7152 * toLinear[d[i + 1]] + 0.0722 * toLinear[d[i + 2]];
+      if (lum < 0.12) low++; // under 3:1 contrast against the page background
+    }
+    dark = solid > 0 && low / solid > 0.5;
+  } catch {
+    return false; // pixels not readable: show the logo as it is, try again next time
+  }
+  darkLogos[key] = dark;
+  prefs.set(DARK_LOGOS, darkLogos);
+  return dark;
+}
+
 document.addEventListener(
   'load',
   e => {
     const t = e.target;
-    if (t.tagName === 'IMG' && t.closest('.tile') && t.naturalWidth > 1) t.closest('.tile').classList.add('ok');
+    if (t.tagName !== 'IMG' || !t.closest('.tile') || t.naturalWidth <= 1) return;
+    if (isDarkLogo(t)) t.classList.add('inv');
+    t.closest('.tile').classList.add('ok');
   },
   true
 );
@@ -1212,7 +1250,7 @@ document.addEventListener(
   'error',
   e => {
     const t = e.target;
-    if (t.tagName === 'IMG' && t.closest('.tile')) (t.closest('picture') || t).remove();
+    if (t.tagName === 'IMG' && t.closest('.tile')) t.remove();
   },
   true
 );

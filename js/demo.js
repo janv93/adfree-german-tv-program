@@ -254,7 +254,7 @@ const CHANNELS = [
 ];
 
 function demoChannels() {
-  return CHANNELS.map(([id, num, name, , free]) => ({ id, name, num, hd: true, free, group: '', logo: null, logoDark: null }));
+  return CHANNELS.map(([id, num, name, , free]) => ({ id, name, num, hd: true, free, group: '', logo: null }));
 }
 
 /* ---------- deterministic generator ---------- */

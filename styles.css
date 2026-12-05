@@ -1,7 +1,7 @@
 /* Flimmer: a compact TV guide.
    IDEA: a printed TV listing's density on a phone: one lane per channel that you swipe through time,
          with the elapsed part of the running show filled in behind its title.
-   COLOUR: plain white (or near-black at night), channel logos bring the colour, one signal blue for progress.
+   COLOUR: near-black, always (no light mode); the colour logos bring the colour, one signal blue for progress.
    TYPE: Archivo; semibold titles, tabular times.
    LAYOUT: time switcher on top, then the lanes (channel column and hour ruler stay put);
            details and choices open as bottom sheets. */
@@ -28,24 +28,22 @@
 }
 
 :root {
-  color-scheme: light dark;
-  --bg: light-dark(#ffffff, #111216);
-  --line: light-dark(#ececf0, #23252c);
-  --ink: light-dark(#15161b, #f1f2f6);
-  --ink-2: light-dark(#5e6270, #a5a9b6);
-  --ink-3: light-dark(#8d91a0, #6e7280);
-  --tile: light-dark(#f3f4f7, #1c1e25);
-  --chip: light-dark(#f1f2f5, #1d1f26);
-  --fill: light-dark(#dde5ff, #26315f);
-  --block: light-dark(#f3f4f8, #1b1d24);
-  --accent: light-dark(#2d55f0, #8fa3ff);
-  --sheet: light-dark(#ffffff, #1a1c22);
-  --scrim: light-dark(rgba(18, 20, 28, 0.35), rgba(0, 0, 0, 0.6));
+  color-scheme: dark; /* dark only */
+  --bg: #111216;
+  --line: #23252c;
+  --ink: #f1f2f6;
+  --ink-2: #a5a9b6;
+  --ink-3: #6e7280;
+  --tile: #1c1e25;
+  --chip: #1d1f26;
+  --fill: #26315f;
+  --block: #1b1d24;
+  --accent: #8fa3ff;
+  --sheet: #1a1c22;
+  --scrim: rgba(0, 0, 0, 0.6);
   --pad: 16px;
   --maxw: 720px;
 }
-:root[data-theme='light'] { color-scheme: light; }
-:root[data-theme='dark'] { color-scheme: dark; }
 
 * { box-sizing: border-box; }
 html {
@@ -330,6 +328,8 @@ main.fill {
 .tile > * { grid-area: 1 / 1; }
 .tile img { display: block; visibility: hidden; min-width: 1px; min-height: 1px; max-width: 50px; max-height: 30px; }
 .tile.ok img { visibility: visible; }
+/* a dark colour logo (see isDarkLogo in app.js): lightness flipped, hues kept */
+.tile img.inv { filter: invert(1) hue-rotate(180deg); }
 .tile.ok .tn { display: none; }
 .tn {
   padding: 0 2px;

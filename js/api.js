@@ -131,9 +131,8 @@ function normalizeChannels(entries) {
       hd: !!station.isHd,
       free: genres.includes('Free TV'),
       group: genres.find(g => !GENERIC_GROUPS.has(g)) || '',
-      // colour logo for light backgrounds, the plain one (made for MagentaTV's dark UI) for dark mode
-      logo: (thumbs.stationLogoColored || thumbs.stationLogo || {}).url || null,
-      logoDark: (thumbs.stationLogo || thumbs.stationLogoColored || {}).url || null
+      // the colour logo; the plain white one only where there is no colour version
+      logo: (thumbs.stationLogoColored || thumbs.stationLogo || {}).url || null
     };
 
     // Telekom lists most channels twice (SD + HD). Keep one, prefer HD.
