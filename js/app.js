@@ -4,6 +4,7 @@
 const {
   getChannels,
   getFavourites,
+  setChannelOrder,
   channelById,
   toggleFavourite,
   getDay,
@@ -1022,11 +1023,14 @@ async function openPicker() {
 
 function drawPicker(all) {
   const q = pickerFilter.trim().toLocaleLowerCase('de');
-  const favIds = new Set(getFavourites().map(c => c.id));
-  // chosen channels first, then the rest, each in channel-number order
+  const favs = getFavourites();
+  const favIds = new Set(favs.map(c => c.id));
+  const rank = new Map(favs.map((c, i) => [c.id, i]));
+  const at = c => (rank.has(c.id) ? rank.get(c.id) : Infinity);
+  // chosen channels first (in the order of the lanes), then the rest in channel-number order
   const list = all
     .filter(c => !q || c.name.toLocaleLowerCase('de').includes(q))
-    .sort((a, b) => Number(favIds.has(b.id)) - Number(favIds.has(a.id)) || a.num - b.num);
+    .sort((a, b) => at(a) - at(b) || a.num - b.num); // chosen first, in the user's order
   $('.chlist', picker).innerHTML = list.length
     ? list
         .map(
@@ -1079,13 +1083,119 @@ async function applyChannelChanges() {
 
   const keep = new Set(favs.map(c => c.id));
   for (const id of [...was.lists.keys()]) if (!keep.has(id)) was.lists.delete(id);
-  const scroll = tl.scrollLeft;
   was.favs = favs;
+  relayout(tl);
+  if (added.length) preloadShown();
+}
+
+/** Lanes drawn again for shown.favs (new set or order of channels), where the user was looking. */
+function relayout(tl) {
+  const left = tl.scrollLeft;
+  const top = tl.scrollTop;
   build(tl);
-  tl.scrollLeft = scroll;
+  tl.scrollLeft = left;
+  tl.scrollTop = top;
   renderAround(tl, true);
   updateCorner();
-  if (added.length) preloadShown();
+}
+
+/* ---------- reordering channels ----------
+ * Holding a row still for a moment lifts it; dragging moves it up or down while the other rows make
+ * room, and letting go keeps the new order. Touch and mouse alike. Moving before the hold completes
+ * scrolls as usual, and a tap still opens the show. */
+
+const HOLD_MS = 450;
+const HOLD_SLOP = 8; // px a finger may wander while holding
+const EDGE_PX = 48; // near the top or bottom edge the lanes scroll along
+let hold = null; // { id, x, y, cy, lane, timer }
+let drag = null; // { id, tl, lane, lanes, from, to, h, y0, y, top0, frame }
+
+function cancelHold() {
+  if (hold) clearTimeout(hold.timer);
+  hold = null;
+}
+
+view.addEventListener('pointerdown', e => {
+  cancelHold();
+  if (drag || !shown || !e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  const lane = e.target.closest('.lane');
+  if (!lane) return;
+  hold = { id: e.pointerId, x: e.clientX, y: e.clientY, cy: e.clientY, lane, timer: setTimeout(startDrag, HOLD_MS) };
+});
+addEventListener('pointermove', e => {
+  if (hold && e.pointerId === hold.id) {
+    if (Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > HOLD_SLOP) cancelHold();
+    else hold.cy = e.clientY;
+  } else if (drag && e.pointerId === drag.id) drag.y = e.clientY;
+});
+const endPointer = e => {
+  if (hold && e.pointerId === hold.id) cancelHold();
+  if (drag && e.pointerId === drag.id) finishDrag(e.type === 'pointercancel');
+};
+addEventListener('pointerup', endPointer);
+addEventListener('pointercancel', endPointer);
+// while a row is held or dragged: no page scrolling, no long-press menu or text selection
+view.addEventListener('touchmove', e => drag && e.cancelable && e.preventDefault(), { passive: false });
+view.addEventListener('contextmenu', e => (hold || drag) && e.preventDefault());
+
+function startDrag() {
+  const { id, lane, cy } = hold;
+  hold = null;
+  const tl = $('.tl', view);
+  if (!tl || !lane.isConnected) return;
+  const lanes = $$('.lane', tl);
+  const from = lanes.indexOf(lane);
+  drag = { id, tl, lane, lanes, from, to: from, h: lane.offsetHeight, y0: cy, y: cy, top0: tl.scrollTop, frame: 0 };
+  tl.classList.add('reordering');
+  lane.classList.add('lifted');
+  if (navigator.vibrate) navigator.vibrate(12);
+  drag.frame = requestAnimationFrame(dragFrame);
+}
+
+function dragFrame() {
+  if (!drag) return;
+  const { tl, lane, lanes, from, h } = drag;
+  // near the edges the lanes scroll along, faster the closer the finger gets
+  const r = tl.getBoundingClientRect();
+  const top = r.top + ($('.ruler', tl)?.offsetHeight ?? 0);
+  if (drag.y < top + EDGE_PX) tl.scrollTop -= Math.ceil((top + EDGE_PX - drag.y) / 4);
+  else if (drag.y > r.bottom - EDGE_PX) tl.scrollTop += Math.ceil((drag.y - r.bottom + EDGE_PX) / 4);
+
+  const dy = drag.y - drag.y0 + (tl.scrollTop - drag.top0);
+  lane.style.transform = `translateY(${dy}px)`;
+  const to = Math.max(0, Math.min(lanes.length - 1, from + Math.round(dy / h)));
+  if (to !== drag.to) {
+    drag.to = to;
+    lanes.forEach((l, i) => {
+      if (l === lane) return;
+      const shift = from < i && i <= to ? -h : to <= i && i < from ? h : 0;
+      l.style.transform = shift ? `translateY(${shift}px)` : '';
+    });
+  }
+  drag.frame = requestAnimationFrame(dragFrame);
+}
+
+function finishDrag(cancelled) {
+  const d = drag;
+  drag = null;
+  cancelAnimationFrame(d.frame);
+  d.tl.classList.remove('reordering');
+  d.lane.classList.remove('lifted');
+  d.lanes.forEach(l => (l.style.transform = ''));
+  // the release must not also open the show under the finger
+  const swallow = e => {
+    e.stopPropagation();
+    e.preventDefault();
+  };
+  addEventListener('click', swallow, { capture: true, once: true });
+  setTimeout(() => removeEventListener('click', swallow, { capture: true }), 400);
+
+  if (cancelled || d.to === d.from || !shown || $('.tl', view) !== d.tl) return;
+  const ids = shown.favs.map(c => c.id);
+  ids.splice(d.to, 0, ...ids.splice(d.from, 1));
+  setChannelOrder(ids);
+  shown.favs = getFavourites();
+  relayout(d.tl);
 }
 
 /* ---------- logos ---------- */

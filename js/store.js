@@ -10,6 +10,7 @@ const { fetchChannels, fetchSchedules, fetchExtrasMany, primeExtras, DEMO } = Fl
 const NS = DEMO ? 'flimmer.demo.' : 'flimmer.';
 const LS_CHANNELS = NS + 'channels.v2';
 const LS_FAVS = NS + 'favs.v1';
+const LS_ORDER = NS + 'order.v1'; // channel ids in the order the user arranged them
 const DATA_CACHE = DEMO ? 'flimmer-demo-v1' : 'flimmer-data-v2';
 const CHANNEL_TTL = 3 * 24 * 3600_000;
 const DAY_START_HOUR = 5; // a TV day runs 05:00 to 05:00, like printed guides
@@ -106,9 +107,18 @@ function ensureDefaultFavourites() {
   writeJSON(LS_FAVS, favs);
 }
 
+/** Chosen channels: in the order the user arranged them, others (never moved, or added since) after
+ *  them in channel-number order. */
 function getFavourites() {
   const ids = new Set(readJSON(LS_FAVS, []));
-  return (channels || []).filter(c => ids.has(c.id));
+  const rank = new Map(readJSON(LS_ORDER, []).map((id, i) => [id, i]));
+  const at = c => (rank.has(c.id) ? rank.get(c.id) : Infinity);
+  return (channels || []).filter(c => ids.has(c.id)).sort((a, b) => at(a) - at(b) || 0); // stable: ties keep channel order
+}
+
+/** Keeps the order of the channels as the user arranged them. */
+function setChannelOrder(ids) {
+  writeJSON(LS_ORDER, ids);
 }
 
 const prefs = { get: readJSON, set: writeJSON };
@@ -275,6 +285,6 @@ async function pruneCache() {
 }
 
 Object.assign((globalThis.Flimmer ||= {}), {
-  store: { DAYS_BACK, DAYS_AHEAD, dayKeyOf, currentDayKey, dayWindow, shiftDay, dayRange, getChannels, channelById, getFavourites, prefs, isFavourite, toggleFavourite, getDay, getDayExtras, pruneCache }
+  store: { DAYS_BACK, DAYS_AHEAD, dayKeyOf, currentDayKey, dayWindow, shiftDay, dayRange, getChannels, channelById, getFavourites, setChannelOrder, prefs, isFavourite, toggleFavourite, getDay, getDayExtras, pruneCache }
 });
 })();

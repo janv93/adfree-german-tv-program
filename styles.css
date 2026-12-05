@@ -154,7 +154,7 @@ main.fill {
 @media (min-width: 900px) {
   .tl-in { --chw: 84px; --rowh: 58px; }
 }
-.ruler { position: sticky; top: 0; z-index: 4; display: flex; height: 26px; background: var(--bg); }
+.ruler { position: sticky; top: 0; z-index: 5; display: flex; height: 26px; background: var(--bg); }
 .corner {
   position: sticky;
   left: 0;
@@ -192,6 +192,18 @@ main.fill {
   font-weight: 700;
 }
 .lane { display: flex; height: calc(var(--rowh) + 2px); }
+/* Reordering (hold a row, then drag): the held row floats above the others, which slide aside.
+   No text selection or long-press callout on the rows, since holding one means moving it. */
+.tl { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.tl.reordering { cursor: grabbing; }
+.tl.reordering .lane { transition: transform 0.15s ease; }
+.lane.lifted {
+  position: relative;
+  z-index: 4;
+  background: var(--bg);
+  box-shadow: 0 8px 22px rgb(0 0 0 / 0.28);
+  transition: none !important;
+}
 .ch {
   position: sticky;
   left: 0;
