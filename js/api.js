@@ -294,7 +294,10 @@ async function fetchExtras(l, chId, signal) {
 const scaledImage = (url, w = 960, h = 540) =>
   `https://ngiss.t-online.de/iss?client=ftp22&out=webp&ar=keep&x=${w}&y=${h}&src=${encodeURIComponent(url)}`;
 
+/** Channel logos also go through the scaler: the logo host itself refuses many connections, and the copies are tiny. */
+const logoImage = url => (url ? scaledImage(url, 150, 90) : null);
+
 Object.assign((globalThis.Flimmer ||= {}), {
-  api: { DEMO, lastNumber, fetchChannels, normalizeChannels, scheduleUrl, fetchSchedules, parseListing, parseExtras, fetchExtras, scaledImage }
+  api: { DEMO, lastNumber, fetchChannels, normalizeChannels, scheduleUrl, fetchSchedules, parseListing, parseExtras, fetchExtras, scaledImage, logoImage }
 });
 })();

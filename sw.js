@@ -36,11 +36,48 @@ self.addEventListener('activate', event => {
   );
 });
 
+// Logos and show pictures from Telekom's image scaler: kept on the device once loaded (cache-first),
+// so they appear instantly on the next visit and offline. Their URLs change when the image does.
+const IMAGE_HOST = 'ngiss.t-online.de';
+const LOGOS = 'flimmer-logos-v1'; // tiny (2-4 KB each), all kept
+const PICTURES = 'flimmer-pictures-v1'; // ~350 KB each, only the most recent ones kept
+const MAX_PICTURES = 120;
+
+async function cachedImage(req, url) {
+  const isLogo = Number(url.searchParams.get('x')) <= 200;
+  const cache = await caches.open(isLogo ? LOGOS : PICTURES);
+  const hit = await cache.match(req.url);
+  if (hit) return hit;
+  let res;
+  try {
+    // CORS request (the scaler allows it), so the cached copy is a normal response, not an opaque one
+    res = await fetch(req.url, { mode: 'cors', credentials: 'omit', referrerPolicy: 'no-referrer' });
+  } catch {
+    return fetch(req);
+  }
+  if (res.ok && (res.headers.get('Content-Type') || '').startsWith('image/')) {
+    cache
+      .put(req.url, res.clone())
+      .then(() => (isLogo ? null : trim(cache, MAX_PICTURES)))
+      .catch(() => {});
+  }
+  return res;
+}
+
+async function trim(cache, max) {
+  const keys = await cache.keys(); // oldest first
+  await Promise.all(keys.slice(0, Math.max(0, keys.length - max)).map(k => cache.delete(k)));
+}
+
 self.addEventListener('fetch', event => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  if (url.origin !== self.location.origin) return; // feed and logos go straight to the network
+  if (url.hostname === IMAGE_HOST) {
+    event.respondWith(cachedImage(req, url));
+    return;
+  }
+  if (url.origin !== self.location.origin) return; // the feed goes straight to the network (the app caches it)
 
   event.respondWith(
     (async () => {

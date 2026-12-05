@@ -13,7 +13,7 @@ const {
   dayRange,
   shiftDay
 } = Flimmer.store;
-const { DEMO, fetchExtras, scaledImage } = Flimmer.api;
+const { DEMO, fetchExtras, scaledImage, logoImage } = Flimmer.api;
 
 // Inside Claude's artifact viewer: no service worker, no history entries, downloads via the host.
 const IN_ARTIFACT = globalThis.FLIMMER_ARTIFACT === true;
@@ -67,7 +67,7 @@ function reg(chId, l) {
 const tile = ch =>
   `<span class="tile">${
     ch.logo
-      ? `<picture>${ch.logoDark ? `<source media="(prefers-color-scheme: dark)" srcset="${esc(ch.logoDark)}">` : ''}<img src="${esc(ch.logo)}" alt="" decoding="async" referrerpolicy="no-referrer"></picture>`
+      ? `<picture>${ch.logoDark ? `<source media="(prefers-color-scheme: dark)" srcset="${esc(logoImage(ch.logoDark))}">` : ''}<img src="${esc(logoImage(ch.logo))}" alt="" decoding="async" referrerpolicy="no-referrer"></picture>`
       : ''
   }<span class="tn">${esc(ch.name)}</span></span>`;
 
