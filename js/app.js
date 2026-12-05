@@ -635,7 +635,35 @@ function scrollToTime(t, smooth) {
   const isNow = state.mode === 'now' && Math.abs(t - Date.now()) < 120000;
   const lanes = tl.clientWidth - ($('.ch', tl)?.offsetWidth ?? 0);
   const x = ((t - shown.from) / 60000) * shown.ppm - (isNow ? Math.round(lanes / 3) : 1);
-  tl.scrollTo({ left: Math.max(0, x), behavior: smooth && !reducedMotion.matches ? 'smooth' : 'auto' });
+  if (smooth && !reducedMotion.matches) glideTo(tl, Math.max(0, x));
+  else {
+    cancelAnimationFrame(glide);
+    tl.scrollLeft = Math.max(0, x);
+  }
+}
+
+/**
+ * A quick ease-out scroll (150 to 300 ms by distance): the browser's own smooth scrolling takes much
+ * longer on long jumps and cannot be sped up. A swipe during the glide takes over.
+ */
+let glide = 0;
+function glideTo(tl, to) {
+  cancelAnimationFrame(glide);
+  const from = tl.scrollLeft;
+  const dist = to - from;
+  if (Math.abs(dist) < 2) return void (tl.scrollLeft = to);
+  const ms = Math.min(300, 150 + Math.abs(dist) / 8);
+  const t0 = performance.now();
+  let last = from;
+  const step = now => {
+    if (Math.abs(tl.scrollLeft - last) > 2) return; // the user scrolled meanwhile
+    const k = Math.min(1, (now - t0) / ms);
+    last = from + dist * (1 - (1 - k) ** 3);
+    tl.scrollLeft = last;
+    last = tl.scrollLeft; // as the browser rounded it
+    if (k < 1) glide = requestAnimationFrame(step);
+  };
+  glide = requestAnimationFrame(step);
 }
 
 // once a minute: move the now line, update running shows
