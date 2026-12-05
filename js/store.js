@@ -1,7 +1,10 @@
+(() => {
+'use strict';
+
 // Local state: channel list, favourites and a day-by-day schedule cache.
 // Everything lives in the browser (localStorage + Cache API), so the app works offline.
 
-import { fetchChannels, fetchSchedules, DEMO } from './api.js';
+const { fetchChannels, fetchSchedules, DEMO } = Flimmer.api;
 
 // Demo data lives under its own keys so it never mixes with real programme data.
 const NS = DEMO ? 'flimmer.demo.' : 'flimmer.';
@@ -11,21 +14,21 @@ const DATA_CACHE = DEMO ? 'flimmer-demo-v1' : 'flimmer-data-v2';
 const CHANNEL_TTL = 3 * 24 * 3600_000;
 const DAY_START_HOUR = 5; // a TV day runs 05:00 to 05:00, like printed guides
 
-export const DAYS_BACK = 1;
-export const DAYS_AHEAD = 13;
+const DAYS_BACK = 1;
+const DAYS_AHEAD = 13;
 
 /* ---------- TV days ---------- */
 
 const pad = n => String(n).padStart(2, '0');
-export const dayKeyOf = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const dayKeyOf = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
-export function currentDayKey(now = Date.now()) {
+function currentDayKey(now = Date.now()) {
   const d = new Date(now);
   if (d.getHours() < DAY_START_HOUR) d.setDate(d.getDate() - 1);
   return dayKeyOf(d);
 }
 
-export function dayWindow(key) {
+function dayWindow(key) {
   const [y, m, d] = key.split('-').map(Number);
   return {
     from: new Date(y, m - 1, d, DAY_START_HOUR).getTime(),
@@ -33,12 +36,12 @@ export function dayWindow(key) {
   };
 }
 
-export function shiftDay(key, delta) {
+function shiftDay(key, delta) {
   const [y, m, d] = key.split('-').map(Number);
   return dayKeyOf(new Date(y, m - 1, d + delta));
 }
 
-export function dayRange() {
+function dayRange() {
   const today = currentDayKey();
   const out = [];
   for (let i = -DAYS_BACK; i <= DAYS_AHEAD; i++) out.push(shiftDay(today, i));
@@ -68,7 +71,7 @@ function writeJSON(key, value) {
   }
 }
 
-export async function getChannels({ force = false } = {}) {
+async function getChannels({ force = false } = {}) {
   if (!channels) {
     const saved = readJSON(LS_CHANNELS, null);
     if (saved && Array.isArray(saved.list)) {
@@ -93,7 +96,7 @@ export async function getChannels({ force = false } = {}) {
 }
 
 
-export const channelById = id => (channels || []).find(c => c.id === id) || null;
+const channelById = id => (channels || []).find(c => c.id === id) || null;
 
 const DEFAULT_EXTRA = /^(arte|one|tagesschau24|sixx|dmax|prosieben maxx|nitro|kabel eins doku|zdfinfo|ard alpha)$/i;
 
@@ -103,16 +106,16 @@ function ensureDefaultFavourites() {
   writeJSON(LS_FAVS, favs);
 }
 
-export function getFavourites() {
+function getFavourites() {
   const ids = new Set(readJSON(LS_FAVS, []));
   return (channels || []).filter(c => ids.has(c.id));
 }
 
-export const prefs = { get: readJSON, set: writeJSON };
+const prefs = { get: readJSON, set: writeJSON };
 
-export const isFavourite = id => readJSON(LS_FAVS, []).includes(id);
+const isFavourite = id => readJSON(LS_FAVS, []).includes(id);
 
-export function toggleFavourite(id) {
+function toggleFavourite(id) {
   const favs = readJSON(LS_FAVS, []);
   const next = favs.includes(id) ? favs.filter(f => f !== id) : [...favs, id];
   writeJSON(LS_FAVS, next);
@@ -126,6 +129,7 @@ const cacheKey = (day, id) => new URL(`data/${day}/${id}.json`, location.href).h
 
 async function openCache() {
   if (DEMO) return null; // generated on the fly, nothing to keep
+  if (location.protocol === 'file:') return null; // opened from disk: the Cache API refuses file:// URLs
   try {
     return 'caches' in self ? await caches.open(DATA_CACHE) : null;
   } catch {
@@ -144,7 +148,7 @@ function maxAge(day) {
  * Listings for `ids` on TV day `day`.
  * Returns { map: Map<id, listing[]>, offline: boolean, at: oldest fetch time }.
  */
-export async function getDay(ids, day, { signal } = {}) {
+async function getDay(ids, day, { signal } = {}) {
   const cache = await openCache();
   const fresh = new Map();
   const stale = new Map();
@@ -215,7 +219,7 @@ export async function getDay(ids, day, { signal } = {}) {
 }
 
 /** Drop cached days older than yesterday. */
-export async function pruneCache() {
+async function pruneCache() {
   // v1 entries lack the programme id that pictures and people need
   if (!DEMO && 'caches' in self) caches.delete('flimmer-data-v1').catch(() => {});
   const cache = await openCache();
@@ -230,3 +234,8 @@ export async function pruneCache() {
   );
   for (const k of memory.keys()) if (k.split('|')[0] < keep) memory.delete(k);
 }
+
+Object.assign((globalThis.Flimmer ||= {}), {
+  store: { DAYS_BACK, DAYS_AHEAD, dayKeyOf, currentDayKey, dayWindow, shiftDay, dayRange, getChannels, channelById, getFavourites, prefs, isFavourite, toggleFavourite, getDay, pruneCache }
+});
+})();

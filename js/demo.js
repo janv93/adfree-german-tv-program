@@ -1,3 +1,6 @@
+(() => {
+'use strict';
+
 // Sample schedules for demo mode: used where the live feed cannot be reached
 // (inside Claude's artifact viewer, or with ?demo). Every day is generated from
 // per-channel templates, so the guide looks plausible but is not the real programme.
@@ -250,7 +253,7 @@ const CHANNELS = [
   ['389263912242', 821, 'Sky Sport 1', 'sport', false]
 ];
 
-export function demoChannels() {
+function demoChannels() {
   return CHANNELS.map(([id, num, name, , free]) => ({ id, name, num, hd: true, free, group: '', logo: null, logoDark: null }));
 }
 
@@ -340,7 +343,7 @@ function buildDay(ch, dayKey) {
 
 const dayKey = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 
-export function demoSchedules(ids, from, to) {
+function demoSchedules(ids, from, to) {
   const result = new Map();
   for (const id of ids) {
     const ch = CHANNELS.find(c => c[0] === id);
@@ -358,3 +361,6 @@ export function demoSchedules(ids, from, to) {
   }
   return result;
 }
+
+(globalThis.Flimmer ||= {}).demo = { demoChannels, demoSchedules };
+})();

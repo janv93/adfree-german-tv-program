@@ -1,3 +1,6 @@
+(() => {
+'use strict';
+
 // Data access for the public MagentaTV schedule feed (thePlatform / Comcast MPX).
 // The feed sends `Access-Control-Allow-Origin: *`, so the browser can call it directly.
 
@@ -42,11 +45,26 @@ const LISTING_FIELDS = [
 
 // Demo mode: generated sample data instead of the feed (used inside Claude's artifact
 // viewer, which blocks requests to other sites, or when the URL has ?demo).
-export const DEMO =
+const DEMO =
   globalThis.FLIMMER_DEMO === true || new URLSearchParams(globalThis.location ? location.search : '').has('demo');
-const demo = () => import(typeof globalThis.FLIMMER_SNAPSHOT === 'string' ? './snapshot.js' : './demo.js');
+// Loaded on first use as a plain script, which registers itself as Flimmer.demo.
+// (Plain scripts instead of ES modules, so the app also runs when index.html is opened from disk.)
+const SCRIPT_BASE = document.currentScript ? document.currentScript.src : location.href;
+let demoJob = null;
+const demo = () =>
+  (demoJob ||= new Promise((resolve, reject) => {
+    const file = typeof globalThis.FLIMMER_SNAPSHOT === 'string' ? 'snapshot.js' : 'demo.js';
+    const s = document.createElement('script');
+    s.src = new URL(file, SCRIPT_BASE).href;
+    s.onload = () => (globalThis.Flimmer.demo ? resolve(globalThis.Flimmer.demo) : reject(new Error(`${file} did not load`)));
+    s.onerror = () => {
+      demoJob = null;
+      reject(new Error(`${file} could not be loaded`));
+    };
+    document.head.append(s);
+  }));
 
-export const lastNumber = uri => (String(uri || '').match(/(\d+)(?!.*\d)/) || [])[1] || null;
+const lastNumber = uri => (String(uri || '').match(/(\d+)(?!.*\d)/) || [])[1] || null;
 
 async function getJSON(url, signal) {
   let res;
@@ -78,7 +96,7 @@ function channelPageUrl(start, count) {
   return u;
 }
 
-export async function fetchChannels(signal) {
+async function fetchChannels(signal) {
   if (DEMO) return (await demo()).demoChannels();
   const first = await getJSON(channelPageUrl(1, CHANNEL_PAGE), signal);
   const entries = [...(first.entries || [])];
@@ -92,7 +110,7 @@ export async function fetchChannels(signal) {
 
 const GENERIC_GROUPS = new Set(['Free TV', 'HD-Sender', 'Pay TV', 'Abo | Pay TV', 'UHD-Sender']);
 
-export function normalizeChannels(entries) {
+function normalizeChannels(entries) {
   const byName = new Map();
   for (const e of entries) {
     if (!e || e['dt$isRadio'] || e['dt$isAdult']) continue;
@@ -142,7 +160,7 @@ async function pool(items, limit, worker) {
   await Promise.all(runners);
 }
 
-export function scheduleUrl(ids, from, to) {
+function scheduleUrl(ids, from, to) {
   const u = new URL(FEED + 'all-channel-schedules');
   u.searchParams.set('byId', ids.join('|'));
   u.searchParams.set('byListingTime', `${new Date(from).toISOString()}~${new Date(to).toISOString()}`);
@@ -153,7 +171,7 @@ export function scheduleUrl(ids, from, to) {
 }
 
 /** Returns Map<channelId, listing[]> for the window [from, to) in epoch ms. */
-export async function fetchSchedules(ids, from, to, signal) {
+async function fetchSchedules(ids, from, to, signal) {
   if (DEMO) return (await demo()).demoSchedules(ids, from, to);
   const hours = Math.ceil((to - from) / 3_600_000) + 1; // the feed rounds to full hours
   const perRequest = Math.max(1, Math.min(MAX_IDS_PER_REQUEST, Math.floor(MAX_CHANNEL_HOURS / hours)));
@@ -182,7 +200,7 @@ function parseProgramInfo(value) {
   }
 }
 
-export function parseListing(l) {
+function parseListing(l) {
   const p = (l && l.program) || {};
   if (!p.title || l.startTime == null || l.endTime == null) return null;
 
@@ -229,7 +247,7 @@ const IMAGE_KINDS = ['posterWideNoTitle', 'HighResLandscapeProductionStill', 'ma
 const ROLES = { AD6: 'host', HOST: 'host', PRESENTER: 'host', ACTOR: 'cast', DIRECTOR: 'director' };
 const extrasCache = new Map();
 
-export function parseExtras(entry) {
+function parseExtras(entry) {
   const thumbs = Object.entries((entry && entry.thumbnails) || {});
   let image = null;
   for (const kind of IMAGE_KINDS) {
@@ -249,7 +267,7 @@ export function parseExtras(entry) {
 }
 
 /** Picture and people for one listing, or null when there are none. */
-export async function fetchExtras(l, chId, signal) {
+async function fetchExtras(l, chId, signal) {
   if (DEMO) {
     const m = await demo();
     return m.demoExtras ? m.demoExtras(chId, l.start) : null;
@@ -273,5 +291,10 @@ export async function fetchExtras(l, chId, signal) {
 }
 
 /** A smaller copy from Telekom's image scaler; the original is the fallback. */
-export const scaledImage = (url, w = 960, h = 540) =>
+const scaledImage = (url, w = 960, h = 540) =>
   `https://ngiss.t-online.de/iss?client=ftp22&out=webp&ar=keep&x=${w}&y=${h}&src=${encodeURIComponent(url)}`;
+
+Object.assign((globalThis.Flimmer ||= {}), {
+  api: { DEMO, lastNumber, fetchChannels, normalizeChannels, scheduleUrl, fetchSchedules, parseListing, parseExtras, fetchExtras, scaledImage }
+});
+})();

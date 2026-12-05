@@ -1,4 +1,7 @@
-import {
+(() => {
+'use strict';
+
+const {
   getChannels,
   getFavourites,
   channelById,
@@ -9,8 +12,8 @@ import {
   dayWindow,
   dayRange,
   shiftDay
-} from './store.js';
-import { DEMO, fetchExtras, scaledImage } from './api.js';
+} = Flimmer.store;
+const { DEMO, fetchExtras, scaledImage } = Flimmer.api;
 
 // Inside Claude's artifact viewer: no service worker, no history entries, downloads via the host.
 const IN_ARTIFACT = globalThis.FLIMMER_ARTIFACT === true;
@@ -934,3 +937,4 @@ if (!IN_ARTIFACT && 'serviceWorker' in navigator && (location.protocol === 'http
 pruneCache().catch(() => {});
 view.classList.add('fill');
 render();
+})();
