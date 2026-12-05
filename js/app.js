@@ -484,8 +484,8 @@ function build(tl) {
       ${lanes}
       ${showNow ? '<div class="nowline"></div>' : ''}
     </div>
-    <p class="foot">${res.offline ? 'Offline: gespeicherte Daten. ' : ''}Stand ${hm(res.at)} Uhr. ${
-      DEMO ? (FIXED_DAY ? 'Programmdaten von MagentaTV, eingebettet.' : 'Beispieldaten.') : 'Programmdaten von MagentaTV.'
+    <p class="foot">${res.offline ? 'Offline: gespeicherte Daten. ' : ''}Stand ${hm(res.at)} Uhr.${
+      DEMO && !FIXED_DAY ? ' Beispieldaten.' : ''
     }</p>`;
   tl.addEventListener('scroll', onTimelineScroll, { passive: true });
 }
