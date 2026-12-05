@@ -466,7 +466,7 @@ function blockHTML(ch, l, now, s, e) {
 }
 
 function build(tl) {
-  const { from, to, span, ppm, favs, lists, res } = shown;
+  const { from, to, span, ppm, favs, lists } = shown;
   const now = Date.now();
   registry.clear();
 
@@ -483,10 +483,7 @@ function build(tl) {
       }</div></div>
       ${lanes}
       ${showNow ? '<div class="nowline"></div>' : ''}
-    </div>
-    <p class="foot">${res.offline ? 'Offline: gespeicherte Daten. ' : ''}Stand ${hm(res.at)} Uhr.${
-      DEMO && !FIXED_DAY ? ' Beispieldaten.' : ''
-    }</p>`;
+    </div>`;
   tl.addEventListener('scroll', onTimelineScroll, { passive: true });
 }
 
